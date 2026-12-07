@@ -7,9 +7,9 @@ POST {{base}}/api/contas
 Content-Type: application/json
 
 {
-  "titular": "Rafael Teste",
+  "titular": "Maria Teste",
   "cpf": "529.982.247-25",
-  "email": "rafael@exemplo.com"
+  "email": "maria@exemplo.com"
 }
 
 ### Depositar
