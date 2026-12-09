@@ -48,4 +48,3 @@ src/CarteiraDigital.Api/
 - [ ] **Etapa 6** — Testes com xUnit (unidade e integração)
 - [ ] **Etapa 7** — Docker, GitHub Actions com scanner de segurança e deploy no Azure
 
-Explicação de cada etapa em [`docs/`](docs/).

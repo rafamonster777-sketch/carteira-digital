@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Guias de estudo pessoais (ficam fora do repositório)
+docs/
