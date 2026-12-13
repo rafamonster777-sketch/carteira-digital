@@ -4,9 +4,7 @@ using CarteiraDigital.Api.Validation;
 
 namespace CarteiraDigital.Api.Dtos;
 
-// DTO de entrada para abrir conta. Repare: NÃO tem Saldo.
-// Se o cliente pudesse mandar "saldo": 1000000, seria dinheiro de graça.
-// Isso se chama mass assignment e é uma falha real (OWASP API #3).
+// DTO de entrada para abrir conta. Continua SEM Saldo (mass assignment, OWASP API #3).
 public record CriarContaRequest(
     [Required(ErrorMessage = "O nome do titular é obrigatório.")]
     [StringLength(100, MinimumLength = 3, ErrorMessage = "O nome deve ter entre 3 e 100 caracteres.")]
@@ -23,17 +21,34 @@ public record CriarContaRequest(
 );
 
 public record DepositoRequest(
-    // Range com decimal: mínimo 1 centavo, máximo 50 mil por depósito.
-    // Limite é regra de negócio E de segurança (reduz o estrago de uma fraude).
     [Range(typeof(decimal), "0.01", "50000", ErrorMessage = "O valor deve estar entre R$ 0,01 e R$ 50.000,00.")]
     decimal Valor
 );
 
-// O que a API devolve. O CPF vai mascarado.
-public record ContaResponse(Guid Id, string Titular, string Cpf, string Email, decimal Saldo, DateTime CriadaEm)
+public record SaqueRequest(
+    [Range(typeof(decimal), "0.01", "5000", ErrorMessage = "O saque deve estar entre R$ 0,01 e R$ 5.000,00.")]
+    decimal Valor
+);
+
+public record AtualizarEmailRequest(
+    [Required, EmailAddress(ErrorMessage = "E-mail inválido."), StringLength(150)]
+    string Email,
+
+    // A versão que o cliente recebeu no GET. Prova que ele está editando a versão mais nova.
+    uint Versao
+);
+
+// O que a API devolve. O CPF vai mascarado. Versao vai junto para permitir edição segura.
+public record ContaResponse(Guid Id, string Titular, string Cpf, string Email, decimal Saldo, DateTime CriadaEm, uint Versao)
 {
     public static ContaResponse De(Conta c) =>
-        new(c.Id, c.Titular, Validation.Cpf.Mascarar(c.Cpf), c.Email, c.Saldo, c.CriadaEm);
+        new(c.Id, c.Titular, Validation.Cpf.Mascarar(c.Cpf), c.Email, c.Saldo, c.CriadaEm, c.Versao);
 }
 
 public record SaldoResponse(Guid ContaId, decimal Saldo);
+
+public record MovimentacaoResponse(Guid Id, string Tipo, decimal Valor, decimal SaldoApos, DateTime CriadaEm)
+{
+    public static MovimentacaoResponse De(Movimentacao m) =>
+        new(m.Id, m.Tipo.ToString(), m.Valor, m.SaldoApos, m.CriadaEm);
+}
