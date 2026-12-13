@@ -1,34 +1,64 @@
 # Teste direto no VS Code (extensão REST Client) ou Visual Studio.
 @base = http://localhost:5080
 
-### Abrir conta (CPF de teste válido)
-# @name conta
-POST {{base}}/api/contas
+### Cadastro (CPF de teste válido)
+POST {{base}}/api/auth/cadastro
 Content-Type: application/json
 
 {
-  "titular": "Maria Teste",
+  "titular": "Pessoa Teste",
   "cpf": "529.982.247-25",
-  "email": "maria@exemplo.com"
+  "email": "pessoa@exemplo.com",
+  "senha": "SenhaForte!2026"
 }
 
+### Segunda conta, para receber transferência
+POST {{base}}/api/auth/cadastro
+Content-Type: application/json
+
+{
+  "titular": "Outra Pessoa",
+  "cpf": "390.533.447-05",
+  "email": "outra@exemplo.com",
+  "senha": "SenhaForte!2026"
+}
+
+### Login
+# @name login
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "pessoa@exemplo.com", "senha": "SenhaForte!2026" }
+
+### Minha conta
+GET {{base}}/api/conta
+Authorization: Bearer {{login.response.body.token}}
+
 ### Depositar
-POST {{base}}/api/contas/{{conta.response.body.id}}/depositos
+POST {{base}}/api/conta/depositos
+Authorization: Bearer {{login.response.body.token}}
 Content-Type: application/json
 
-{ "valor": 150.75 }
+{ "valor": 500 }
 
-### Ver saldo
-GET {{base}}/api/contas/{{conta.response.body.id}}/saldo
-
-### CPF inválido (deve voltar 400)
-POST {{base}}/api/contas
+### Sacar
+POST {{base}}/api/conta/saques
+Authorization: Bearer {{login.response.body.token}}
 Content-Type: application/json
 
-{ "titular": "Teste", "cpf": "111.111.111-11", "email": "x@x.com" }
+{ "valor": 50 }
 
-### Tentar mandar saldo na criação (o campo é ignorado, a conta nasce com 0)
-POST {{base}}/api/contas
+### Transferir por chave Pix (CPF ou e-mail). Repita com a mesma Idempotency-Key: não transfere de novo.
+POST {{base}}/api/transferencias
+Authorization: Bearer {{login.response.body.token}}
+Idempotency-Key: 7f9c2b1e-teste-0001
 Content-Type: application/json
 
-{ "titular": "Espertinho", "cpf": "390.533.447-05", "email": "e@e.com", "saldo": 1000000 }
+{ "chaveDestino": "outra@exemplo.com", "valor": 100 }
+
+### Extrato
+GET {{base}}/api/conta/extrato?pagina=1&tamanho=20
+Authorization: Bearer {{login.response.body.token}}
+
+### Sem token (deve voltar 401)
+GET {{base}}/api/conta
