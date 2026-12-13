@@ -6,67 +6,108 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CarteiraDigital.Api.Controllers;
 
-// Controller = porta de entrada HTTP. Recebe, delega, responde com o status certo.
 [ApiController]
 [Route("api/contas")]
 public class ContasController : ControllerBase
 {
     private readonly IContaRepository _repositorio;
 
-    // Injeção de dependência: o ASP.NET entrega o repositório pronto.
     public ContasController(IContaRepository repositorio)
     {
         _repositorio = repositorio;
     }
 
-    // POST /api/contas  -> abre uma conta
+    // POST /api/contas
     [HttpPost]
-    public ActionResult<ContaResponse> Abrir(CriarContaRequest request)
+    public async Task<ActionResult<ContaResponse>> Abrir(CriarContaRequest request)
     {
-        var conta = _repositorio.Adicionar(new Conta
+        var conta = await _repositorio.AdicionarAsync(new Conta
         {
             Titular = request.Titular.Trim(),
             Cpf = Cpf.Limpar(request.Cpf),
             Email = request.Email.Trim().ToLowerInvariant()
         });
 
-        // 409 Conflict: o pedido é válido, mas conflita com algo que já existe.
         if (conta is null)
             return Conflict(new ProblemDetails { Title = "Já existe uma conta com este CPF.", Status = 409 });
 
-        // 201 Created + cabeçalho Location com o endereço da conta nova.
         return CreatedAtAction(nameof(BuscarPorId), new { id = conta.Id }, ContaResponse.De(conta));
     }
 
-    // GET /api/contas  -> lista todas
-    // ATENÇÃO: isso só existe pra estudo. Numa fintech real ninguém lista as contas
-    // de todos os clientes. Na etapa 4 (segurança) essa rota vai sumir.
+    // GET /api/contas  (só para estudo, some na etapa 4)
     [HttpGet]
-    public ActionResult<IEnumerable<ContaResponse>> Listar() =>
-        Ok(_repositorio.Listar().Select(ContaResponse.De));
+    public async Task<ActionResult<IEnumerable<ContaResponse>>> Listar() =>
+        Ok((await _repositorio.ListarAsync()).Select(ContaResponse.De));
 
     // GET /api/contas/{id}
     [HttpGet("{id:guid}")]
-    public ActionResult<ContaResponse> BuscarPorId(Guid id)
+    public async Task<ActionResult<ContaResponse>> BuscarPorId(Guid id)
     {
-        var conta = _repositorio.BuscarPorId(id);
+        var conta = await _repositorio.BuscarPorIdAsync(id);
         return conta is null ? NotFound() : Ok(ContaResponse.De(conta));
     }
 
     // GET /api/contas/{id}/saldo
     [HttpGet("{id:guid}/saldo")]
-    public ActionResult<SaldoResponse> Saldo(Guid id)
+    public async Task<ActionResult<SaldoResponse>> Saldo(Guid id)
     {
-        var conta = _repositorio.BuscarPorId(id);
+        var conta = await _repositorio.BuscarPorIdAsync(id);
         return conta is null ? NotFound() : Ok(new SaldoResponse(conta.Id, conta.Saldo));
     }
 
-    // POST /api/contas/{id}/depositos  -> deposita um valor
-    // É POST (e não PUT) porque cada depósito é um evento novo, não a edição de algo.
+    // POST /api/contas/{id}/depositos
     [HttpPost("{id:guid}/depositos")]
-    public ActionResult<SaldoResponse> Depositar(Guid id, DepositoRequest request)
+    public async Task<ActionResult<SaldoResponse>> Depositar(Guid id, DepositoRequest request)
     {
-        var novoSaldo = _repositorio.Depositar(id, request.Valor);
+        var novoSaldo = await _repositorio.DepositarAsync(id, request.Valor);
         return novoSaldo is null ? NotFound() : Ok(new SaldoResponse(id, novoSaldo.Value));
+    }
+
+    // POST /api/contas/{id}/saques
+    [HttpPost("{id:guid}/saques")]
+    public async Task<ActionResult<SaldoResponse>> Sacar(Guid id, SaqueRequest request)
+    {
+        var (resultado, novoSaldo) = await _repositorio.SacarAsync(id, request.Valor);
+
+        return resultado switch
+        {
+            ResultadoSaque.Ok => Ok(new SaldoResponse(id, novoSaldo!.Value)),
+            ResultadoSaque.ContaNaoEncontrada => NotFound(),
+            // 422: o pedido está bem escrito, mas a regra de negócio não deixa.
+            _ => UnprocessableEntity(new ProblemDetails { Title = "Saldo insuficiente.", Status = 422 })
+        };
+    }
+
+    // GET /api/contas/{id}/extrato?pagina=1&tamanho=20
+    [HttpGet("{id:guid}/extrato")]
+    public async Task<ActionResult<IEnumerable<MovimentacaoResponse>>> Extrato(
+        Guid id, [FromQuery] int pagina = 1, [FromQuery] int tamanho = 20)
+    {
+        // Limite de página: sem isso alguém pede tamanho=1000000 e derruba o banco.
+        pagina = Math.Max(pagina, 1);
+        tamanho = Math.Clamp(tamanho, 1, 100);
+
+        if (await _repositorio.BuscarPorIdAsync(id) is null) return NotFound();
+
+        var itens = await _repositorio.ExtratoAsync(id, pagina, tamanho);
+        return Ok(itens.Select(MovimentacaoResponse.De));
+    }
+
+    // PUT /api/contas/{id}/email
+    [HttpPut("{id:guid}/email")]
+    public async Task<IActionResult> AtualizarEmail(Guid id, AtualizarEmailRequest request)
+    {
+        var ok = await _repositorio.AtualizarEmailAsync(id, request.Email.Trim().ToLowerInvariant(), request.Versao);
+
+        return ok switch
+        {
+            null => NotFound(),
+            true => NoContent(),
+            false => Conflict(new ProblemDetails
+            {
+                Title = "A conta foi alterada por outra requisição. Busque de novo e tente outra vez.",
+                Status = 409
+            })
+        };
     }
 }
