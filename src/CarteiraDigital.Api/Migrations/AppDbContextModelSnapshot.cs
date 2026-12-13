@@ -28,6 +28,9 @@ namespace CarteiraDigital.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("BloqueadaAte")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Cpf")
                         .IsRequired()
                         .HasMaxLength(11)
@@ -46,6 +49,14 @@ namespace CarteiraDigital.Api.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<string>("SenhaHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("TentativasLoginFalhas")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Titular")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -62,10 +73,47 @@ namespace CarteiraDigital.Api.Migrations
                     b.HasIndex("Cpf")
                         .IsUnique();
 
+                    b.HasIndex("Email")
+                        .IsUnique();
+
                     b.ToTable("contas", null, t =>
                         {
                             t.HasCheckConstraint("ck_contas_saldo_nao_negativo", "\"Saldo\" >= 0");
                         });
+                });
+
+            modelBuilder.Entity("CarteiraDigital.Api.Models.EventoAuditoria", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("ContaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Detalhes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Ip")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContaId", "CriadoEm");
+
+                    b.ToTable("eventos_auditoria", (string)null);
                 });
 
             modelBuilder.Entity("CarteiraDigital.Api.Models.Movimentacao", b =>
@@ -86,8 +134,11 @@ namespace CarteiraDigital.Api.Migrations
 
                     b.Property<string>("Tipo")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("TransferenciaId")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal>("Valor")
                         .HasPrecision(18, 2)
@@ -95,11 +146,58 @@ namespace CarteiraDigital.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("TransferenciaId");
+
                     b.HasIndex("ContaId", "CriadaEm");
 
                     b.ToTable("movimentacoes", null, t =>
                         {
                             t.HasCheckConstraint("ck_mov_valor_positivo", "\"Valor\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("CarteiraDigital.Api.Models.Transferencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChaveIdempotencia")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("ContaDestinoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContaOrigemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CriadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("HashRequisicao")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContaDestinoId");
+
+                    b.HasIndex("ContaOrigemId", "ChaveIdempotencia")
+                        .IsUnique();
+
+                    b.ToTable("transferencias", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_transf_contas_diferentes", "\"ContaOrigemId\" <> \"ContaDestinoId\"");
+
+                            t.HasCheckConstraint("ck_transf_valor_positivo", "\"Valor\" > 0");
                         });
                 });
 
@@ -111,7 +209,27 @@ namespace CarteiraDigital.Api.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("CarteiraDigital.Api.Models.Transferencia", null)
+                        .WithMany()
+                        .HasForeignKey("TransferenciaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Conta");
+                });
+
+            modelBuilder.Entity("CarteiraDigital.Api.Models.Transferencia", b =>
+                {
+                    b.HasOne("CarteiraDigital.Api.Models.Conta", null)
+                        .WithMany()
+                        .HasForeignKey("ContaDestinoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CarteiraDigital.Api.Models.Conta", null)
+                        .WithMany()
+                        .HasForeignKey("ContaOrigemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CarteiraDigital.Api.Models.Conta", b =>
