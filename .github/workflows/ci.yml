@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-e-testes:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore -c Release
+
+      - name: Testes (unidade e integração)
+        run: dotnet test --no-build -c Release
+        env:
+          CARTEIRA_TESTES_DB: Host=localhost;Port=5432;Database=carteira_testes;Username=postgres;Password=postgres
+
+      - name: Pacotes com vulnerabilidade conhecida
+        run: |
+          dotnet list package --vulnerable --include-transitive 2>&1 | tee vulneraveis.txt
+          if grep -qiE "has the following vulnerable packages" vulneraveis.txt; then
+            echo "::error::Há pacotes NuGet com vulnerabilidade conhecida"
+            exit 1
+          fi
+
+      - name: Build da imagem Docker
+        run: docker build -t carteira-digital .
