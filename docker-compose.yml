@@ -1,17 +1,36 @@
-# PostgreSQL local para desenvolvimento.
-# Usuário e senha "postgres" servem só pra rodar na minha máquina, nunca em produção.
+# Sobe o PostgreSQL e a API.
+# Antes, crie um arquivo .env (nunca vai para o Git) com:
+#   JWT_CHAVE=<texto aleatório com pelo menos 32 caracteres>
+#   POSTGRES_SENHA=<senha do banco>
 services:
   postgres:
     image: postgres:17
-    container_name: carteira-postgres
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SENHA:?defina POSTGRES_SENHA no .env}
       POSTGRES_DB: carteira
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"   # só acessível da própria máquina
     volumes:
       - carteira-dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Carteira: "Host=postgres;Port=5432;Database=carteira;Username=postgres;Password=${POSTGRES_SENHA}"
+      Jwt__Chave: ${JWT_CHAVE:?defina JWT_CHAVE no .env}
+      Banco__AplicarMigrationsNaInicializacao: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   carteira-dados:

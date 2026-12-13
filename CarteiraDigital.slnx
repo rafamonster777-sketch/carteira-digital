@@ -1,5 +1,8 @@
-<Solution>
+﻿<Solution>
   <Folder Name="/src/">
     <Project Path="src/CarteiraDigital.Api/CarteiraDigital.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CarteiraDigital.Tests/CarteiraDigital.Tests.csproj" />
   </Folder>
 </Solution>

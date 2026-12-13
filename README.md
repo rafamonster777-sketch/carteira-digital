@@ -1,73 +1,101 @@
 # Carteira Digital
 
-Backend de uma carteira digital (mini fintech) que estou construindo em C# / ASP.NET Core (.NET 10): contas, depósitos, saques, extrato e, nas próximas etapas, transferências estilo Pix, login seguro, antifraude e auditoria.
+[![CI](https://github.com/rafamonster777-sketch/carteira-digital/actions/workflows/ci.yml/badge.svg)](https://github.com/rafamonster777-sketch/carteira-digital/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/rafamonster777-sketch/carteira-digital/actions/workflows/codeql.yml/badge.svg)](https://github.com/rafamonster777-sketch/carteira-digital/actions/workflows/codeql.yml)
 
-Estou fazendo o projeto em etapas para estudar backend e segurança de aplicações (AppSec). Cada etapa resolve um problema real de sistema financeiro.
+Backend de uma carteira digital (mini fintech) em C# / ASP.NET Core (.NET 10) com PostgreSQL: cadastro e login com JWT, depósito, saque, extrato e transferências estilo Pix, com antifraude, auditoria e foco em segurança de aplicações (AppSec).
 
-## O que já funciona (etapa 2)
+## Funcionalidades
 
-- Contas guardadas no **PostgreSQL** com **Entity Framework Core** e migrations.
-- Depósito e saque com **UPDATE atômico** dentro de transação. Na etapa 1 eu usava `lock` em memória; agora quem garante a consistência é o banco. Dez saques simultâneos numa conta com saldo para um só resultam em um saque aprovado e nove recusados.
-- Regras protegidas no próprio banco: CPF único (`UNIQUE`), saldo nunca negativo e valor de movimentação sempre positivo (`CHECK`).
-- **Extrato** paginado: cada depósito ou saque vira uma linha com o saldo logo depois dele, o que também serve de trilha de auditoria.
-- **Concorrência otimista** na troca de e-mail, usando a coluna `xmin` do PostgreSQL: se duas pessoas editarem a mesma conta ao mesmo tempo, a segunda recebe 409 em vez de sobrescrever a primeira.
-- Ids em `Guid` (evita adivinhar a conta dos outros, BOLA/IDOR), CPF mascarado na resposta e DTO de entrada sem campo de saldo (evita mass assignment).
+- **Cadastro e login** com senha em hash PBKDF2 e token JWT (30 min).
+- **Acesso só à própria conta**: as rotas não recebem id de conta, ele vem do token (sem BOLA/IDOR).
+- **Transferências por chave Pix** (CPF ou e-mail) com **idempotência**: o cliente manda um `Idempotency-Key` e repetir a requisição nunca transfere duas vezes.
+- **Consistência no banco**: UPDATE atômico, transação, `SELECT ... FOR UPDATE` em ordem fixa (sem deadlock), `CHECK` de saldo nunca negativo e `UNIQUE` em CPF, e-mail e chave de idempotência.
+- **Antifraude**: limite por operação, limite de saída em 24 horas, rate limiting e bloqueio após 5 senhas erradas.
+- **Auditoria**: eventos de login, bloqueio, saque, transferência e recusas numa tabela que o próprio banco impede de alterar ou apagar.
+- **Testes**: 52 testes xUnit (unidade e integração contra PostgreSQL real), incluindo saques e transferências concorrentes.
+- **CI**: GitHub Actions com build, testes, checagem de pacotes vulneráveis, build da imagem Docker e CodeQL.
 
 ## Como rodar
 
-Pré-requisitos: .NET SDK 10 e Docker.
+### Com Docker
+
+Crie um arquivo `.env` na raiz (ele não vai para o Git):
+
+```
+JWT_CHAVE=troque-por-um-texto-aleatorio-com-32-ou-mais-caracteres
+POSTGRES_SENHA=troque-esta-senha
+```
 
 ```bash
-git clone https://github.com/rafamonster777-sketch/carteira-digital.git
-cd carteira-digital
+docker compose up --build
+```
 
-# 1. Sobe o PostgreSQL
-docker compose up -d
+A API sobe em `http://localhost:8080`.
 
-# 2. Cria as tabelas (instale a ferramenta uma vez: dotnet tool install --global dotnet-ef)
-dotnet ef database update --project src/CarteiraDigital.Api
+### Local (.NET 10 + PostgreSQL)
 
-# 3. Sobe a API
+Com um PostgreSQL em `localhost:5432` (usuário e senha `postgres`, só para desenvolvimento):
+
+```bash
 dotnet run --project src/CarteiraDigital.Api --launch-profile http
 ```
 
-A API sobe em `http://localhost:5080`. Abra `http://localhost:5080/scalar` para ver e testar os endpoints.
+As migrations são aplicadas sozinhas em desenvolvimento. Abra `http://localhost:5080/scalar` para testar os endpoints (faça login e cole o token em Authentication).
 
-A senha do banco em `appsettings.Development.json` é só para desenvolvimento local.
+### Testes
+
+```bash
+dotnet test
+```
+
+Os testes usam o banco `carteira_testes` (troque com a variável `CARTEIRA_TESTES_DB`).
 
 ## Endpoints
 
 | Método | Rota | O que faz |
 |---|---|---|
-| POST | `/api/contas` | Abre uma conta (titular, CPF, e-mail) |
-| GET | `/api/contas` | Lista contas (só para estudo, sai na etapa 4) |
-| GET | `/api/contas/{id}` | Dados da conta (CPF mascarado) |
-| GET | `/api/contas/{id}/saldo` | Saldo atual |
-| POST | `/api/contas/{id}/depositos` | Deposita um valor |
-| POST | `/api/contas/{id}/saques` | Saca um valor (422 se não houver saldo) |
-| GET | `/api/contas/{id}/extrato?pagina=1&tamanho=20` | Extrato paginado (máximo 100 por página) |
-| PUT | `/api/contas/{id}/email` | Troca o e-mail com controle de versão (409 se houve conflito) |
+| POST | `/api/auth/cadastro` | Cria a conta (titular, CPF, e-mail, senha) |
+| POST | `/api/auth/login` | Devolve o token JWT |
+| GET | `/api/conta` | Dados da conta logada (CPF mascarado) |
+| GET | `/api/conta/saldo` | Saldo |
+| POST | `/api/conta/depositos` | Depósito (até R$ 50.000 por operação) |
+| POST | `/api/conta/saques` | Saque (até R$ 5.000, conta no limite de 24h) |
+| GET | `/api/conta/extrato?pagina=1&tamanho=20` | Extrato paginado (máximo 100 por página) |
+| PUT | `/api/conta/email` | Troca o e-mail (exige senha atual e versão) |
+| POST | `/api/transferencias` | Transferência por chave Pix (header `Idempotency-Key` obrigatório) |
+
+## Segurança
+
+| Risco | Proteção |
+|---|---|
+| Acesso à conta de outra pessoa (OWASP API #1) | Conta sempre vem do token; ids em Guid |
+| Senha vazada do banco | PBKDF2 com salt (`PasswordHasher`) |
+| Força bruta no login | Rate limit por IP + bloqueio de 15 min após 5 erros |
+| Descobrir quem tem conta | Mesma resposta e mesmo tempo para e-mail inexistente e senha errada |
+| Token falsificado ou `alg: none` | Só HS256, chave de 32+ bytes validada na inicialização, emissor e audiência conferidos |
+| Mass assignment (OWASP API #3) | DTOs sem campo de saldo |
+| Gasto duplo em requisições simultâneas | Trava de linha + UPDATE condicional + CHECK no banco |
+| Transferência duplicada por retry | Idempotency-Key com índice único |
+| Apagar rastros | Trigger que bloqueia UPDATE, DELETE e TRUNCATE na auditoria |
+| Abuso de recursos (OWASP API #4) | Rate limit, corpo máximo de 64 KB, paginação limitada |
+| Vazamento de dados | CPF mascarado, `Cache-Control: no-store`, headers de segurança, erros sem stack trace |
 
 ## Estrutura
 
 ```
 src/CarteiraDigital.Api/
-├── Controllers/    # entrada HTTP
-├── Data/           # AppDbContext: tabelas, índices e regras do banco
-├── Dtos/           # formatos de entrada e saída
-├── Migrations/     # histórico do esquema do banco
-├── Models/         # entidades (Conta, Movimentacao)
-├── Repositories/   # acesso ao banco com EF Core
-├── Validation/     # validação de CPF
-└── Program.cs      # configuração e inicialização
+├── Auditoria/       # registro de eventos
+├── Configuracao/    # opções validadas (JWT, limites, rate limit)
+├── Controllers/     # entrada HTTP
+├── Data/            # AppDbContext e regras do banco
+├── Dtos/            # entrada e saída com validação
+├── Migrations/      # histórico do esquema
+├── Models/          # Conta, Movimentacao, Transferencia, EventoAuditoria
+├── Seguranca/       # JWT, rate limit e headers
+├── Servicos/        # regras de negócio
+└── Validation/      # CPF e centavos
+tests/CarteiraDigital.Tests/
+├── Unidade/
+└── Integracao/
 ```
-
-## Roadmap
-
-- [x] **Etapa 1**: contas e depósitos em memória, validação de CPF, proteção contra condição de corrida
-- [x] **Etapa 2**: PostgreSQL + Entity Framework Core, saques, extrato e concorrência no banco
-- [ ] **Etapa 3**: transferências estilo Pix com atomicidade, idempotência e extrato
-- [ ] **Etapa 4**: segurança com cadastro/login JWT, hash de senha e cada usuário acessando só a própria conta
-- [ ] **Etapa 5**: antifraude e auditoria com limites, rate limiting e bloqueio de força bruta
-- [ ] **Etapa 6**: testes com xUnit (unidade e integração)
-- [ ] **Etapa 7**: Docker, GitHub Actions com scanner de segurança e deploy no Azure
